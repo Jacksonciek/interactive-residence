@@ -1,0 +1,25 @@
+/assets/
+/perfect-example/
+
+# website
+node_modules/
+dist/
+
+# Blender: big or regenerable, rebuild with blender/scripts
+# Poly Haven textures + models (~1.5 GB): python fetch_polyhaven.py
+/blender/downloads/
+# elevation + satellite tiles: python fetch_tiles.py
+/blender/data/
+# .blend files (~1 GB): site.py, map.py
+/blender/scenes/
+# rendered video frames, already encoded into public/media
+/blender/frames/
+*.blend1
+__pycache__/
+
+# local / OS
+.claude/settings.local.json
+.env
+.DS_Store
+Thumbs.db
+desktop.ini

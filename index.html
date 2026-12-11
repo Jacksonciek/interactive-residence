@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Jesselton Courtyard — Interactive Residence</title>
+  <link rel="icon" href="/logo.png" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="stage">
+    <!-- full-bleed media layers, cross-faded by JS -->
+    <video id="vidA" class="layer" muted playsinline preload="auto"></video>
+    <video id="vidB" class="layer" muted playsinline preload="auto"></video>
+    <img id="imgA" class="layer" alt="" />
+    <img id="imgB" class="layer" alt="" />
+    <img id="imgLit" class="layer" alt="" />
+    <canvas id="pano" class="layer"></canvas>
+
+    <!-- floor highlight + markers over the building still -->
+    <svg id="floorsvg" class="layer overlay" preserveAspectRatio="none"></svg>
+    <div id="hotspots" class="layer overlay"></div>
+  </div>
+
+  <header id="topbar">
+    <button id="back" class="link hidden">Back</button>
+    <img id="logo" src="/logo.png" alt="Jesselton Courtyard" />
+    <span class="spacer"></span>
+  </header>
+
+  <section id="intro" class="hidden">
+    <p class="eyebrow">Penang, Malaysia</p>
+    <h1 id="introTitle">Jesselton Courtyard</h1>
+    <p id="introSub">at Jesselton Selatan</p>
+  </section>
+
+  <aside id="chooser" class="panel hidden">
+    <h2>Choose your floor</h2>
+    <p class="hint">Point at a floor and its rooms light up. Click it, or slide to a level and press enter, and you go in through the glass.</p>
+    <div class="level"><span>Level</span><strong id="lvlNum">1</strong></div>
+    <h3 id="lvlTitle"></h3>
+    <p id="lvlDesc"></p>
+    <input id="lvlSlider" type="range" min="1" max="2" step="1" value="1" />
+    <div class="ticks"><span>1</span><span>2</span></div>
+    <button id="enter" class="btn">Enter</button>
+  </aside>
+
+  <section id="caption" class="hidden">
+    <h2 id="capTitle"></h2>
+    <p id="capText"></p>
+    <div class="row">
+      <button id="planBtn" class="btn ghost">Floor plan</button>
+    </div>
+  </section>
+
+  <section id="panoBar" class="hidden">
+    <h2 id="panoTitle"></h2>
+    <p class="hint">Drag to look around · scroll to zoom</p>
+    <div id="panoRooms"></div>
+  </section>
+
+  <button id="skip" class="link hidden">Skip intro</button>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
