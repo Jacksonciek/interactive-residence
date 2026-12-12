@@ -3,7 +3,7 @@
 Geometry is built from axis-aligned boxes with real-world box-projected UVs so PBR
 textures tile at physical scale; materials come from Poly Haven CC0 downloads.
 """
-import bpy, bmesh, math, os, glob
+import re, bpy, bmesh, math, os, glob
 from mathutils import Vector, Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -369,7 +369,7 @@ def water(name="pool_water", deep=(0.15, 0.62, 0.72)):
     L.new(p.outputs[0], out.inputs["Surface"])
     vol = N.new("ShaderNodeVolumeAbsorption")
     vol.inputs["Color"].default_value = (*deep, 1)
-    vol.inputs["Density"].default_value = 0.3
+    vol.inputs["Density"].default_value = 0.12
     L.new(vol.outputs[0], out.inputs["Volume"])
     return mat
 
@@ -431,6 +431,14 @@ def asset(mid):
         dst.objects = list(src.objects)
     c = bpy.data.collections.new("asset_" + mid)
     objs = [o for o in dst.objects if o is not None and o.type in ("MESH", "EMPTY", "CURVE")]
+    # The files hold every level of detail in one spot, plus the loose leaf/branch kit the tree was built from.
+    # Keep one level only: with all of them the scene needed 20 GB and each tree was rendered three times over.
+    lod = "LOD1" if any("_LOD1" in o.name for o in objs) else "LOD0"
+    keep = [o for o in objs if ("_LOD" not in o.name or "_" + lod in o.name)
+            and not ("tree" in mid and re.search(r"_(leaves|branches)_[a-e]|geometry_nodes", o.name))]
+    for o in set(objs) - set(keep):
+        bpy.data.objects.remove(o)
+    objs = keep
     for o in objs:
         c.objects.link(o)
     # normalise: put asset base at origin
@@ -486,6 +494,8 @@ def cycles(scene=None, samples=128, res=(1920, 1080), denoise=True, adaptive=0.0
     for d in prefs.devices:
         d.use = d.type == "OPTIX"
     sc.cycles.device = "GPU"
+    if not prefs.has_active_device():  # Cycles would silently use the CPU, many times slower
+        print("WARNING: NO GPU RENDERING - Blender 5.3 needs NVIDIA driver 580 or newer. Rendering on the CPU.", flush=True)
     sc.cycles.samples = samples
     sc.cycles.use_adaptive_sampling = True
     sc.cycles.adaptive_threshold = adaptive
@@ -533,6 +543,49 @@ def sky_world(name="sky", elevation=8.0, rotation=250.0, strength=1.0, sun_stren
     nt.links.new(s.outputs[0], bg.inputs[0])
     nt.links.new(bg.outputs[0], out.inputs[0])
     return w
+
+
+def hdri_world(path, turn=0.0, strength=1.0, sat=1.0, name="sky_photo"):
+    """Photographed sky (equirect HDR) as the world; turn = degrees about Z."""
+    w = bpy.data.worlds.new(name)
+    w.use_nodes = True
+    nt = w.node_tree
+    N, L = nt.nodes, nt.links
+    tc, mp, env = N.new("ShaderNodeTexCoord"), N.new("ShaderNodeMapping"), N.new("ShaderNodeTexEnvironment")
+    env.image = bpy.data.images.load(path, check_existing=True)
+    mp.inputs["Rotation"].default_value[2] = math.radians(turn)
+    L.new(tc.outputs["Generated"], mp.inputs["Vector"]); L.new(mp.outputs[0], env.inputs[0])
+    hs = N.new("ShaderNodeHueSaturation"); hs.inputs["Saturation"].default_value = sat
+    L.new(env.outputs[0], hs.inputs["Color"]); L.new(hs.outputs[0], N["Background"].inputs["Color"])
+    N["Background"].inputs["Strength"].default_value = strength
+    return w
+
+
+def haze(sc, colour=(0.62, 0.42, 0.42), start=150.0, density=1 / 9000, most=0.35):
+    """Evening air: distant things fade towards the colour of the sky. Done on the depth pass, so it costs no render time."""
+    sc.view_layers[0].use_pass_z = True
+    nt = bpy.data.node_groups.new("haze", "CompositorNodeTree")
+    nt.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+    N, L = nt.nodes, nt.links
+    rl, out = N.new("CompositorNodeRLayers"), N.new("NodeGroupOutput")
+
+    def m(op, a, b):
+        n = N.new("ShaderNodeMath"); n.operation = op
+        for i, v in enumerate((a, b)):
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L.new(v, n.inputs[i])
+        return n.outputs[0]
+
+    z = rl.outputs["Depth"]
+    far = m("MAXIMUM", m("SUBTRACT", z, start), 0.0)
+    fac = m("MULTIPLY", m("SUBTRACT", 1.0, m("EXPONENT", m("MULTIPLY", far, -density), 0.0)), most * 2)
+    fac = m("MULTIPLY", m("MINIMUM", fac, most), m("LESS_THAN", z, 50000.0))      # the sky photo has its own haze
+    mix = N.new("ShaderNodeMix"); mix.data_type = "RGBA"
+    L.new(fac, mix.inputs["Factor"]); L.new(rl.outputs["Image"], mix.inputs[6]); mix.inputs[7].default_value = (*colour, 1)
+    L.new(mix.outputs[2], out.inputs[0])
+    sc.compositing_node_group = nt
 
 
 def camera(name, loc, look_at=None, lens=24, rot=None, col=None, sensor=36):

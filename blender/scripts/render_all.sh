@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 # Final render of every media file for the website, in order of importance.
 # Resumable: animation frames that already exist are skipped, so it can be rerun after a stop.
-# bash render_all.sh   (from blender/scripts)
+# bash render_all.sh [resume]   (from blender/scripts; resume = keep the scene as built)
+# The clouds are rendered separately, once: cloud.py
 set -e
 B="/c/Program Files/Blender Foundation/Blender 5.3/blender.exe"
 S=../scenes/site.blend
 log() { echo "[$(date +%H:%M:%S)] $*"; }
 
-log "build";     "$B" -b --factory-startup --python site.py > /dev/null
-log "data";      "$B" -b $S --python shots.py -- data > /dev/null
-log "hero";      "$B" -b $S --python shots.py -- hero 64 > /dev/null
-log "interior";  "$B" -b $S --python shots.py -- interior 64 > /dev/null
-log "plan";      "$B" -b $S --python shots.py -- plan 64 > /dev/null
-log "panos";     "$B" -b $S --python shots.py -- panos 16 75 > /dev/null   # 3072x1536
-log "map";       "$B" -b ../scenes/map.blend --python anim.py -- ../frames/map 1 144 1280 720 24 > /dev/null
-log "descend";   "$B" -b $S --python shots.py -- anim:descend 24 > /dev/null
-log "enter_f1";  "$B" -b $S --python shots.py -- anim:enter_f1 24 > /dev/null
-log "enter_f2";  "$B" -b $S --python shots.py -- anim:enter_f2 24 > /dev/null
-log "encode";    python encode.py
+find ../frames -name "f_*" -size 0 -delete   # placeholders left by an interrupted render
+python encode.py clouds
+[ "$1" = resume ] || "$B" -b --factory-startup --python site.py > /dev/null
+shot() { log "$*"; "$B" -b $S --python shots.py -- "$@" | grep -E "WARNING: NO GPU|Traceback|Error:" || true; }
+shot data
+shot hero 96
+shot interior 96
+shot anim:enter_f1 12; python encode.py enter_f1
+shot anim:enter_f2 12; python encode.py enter_f2
+shot anim:intro 12;    python encode.py intro
+shot plan 64
+shot panos 24 75       # 3072x1536
 log "done"

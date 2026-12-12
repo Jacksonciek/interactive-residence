@@ -17,7 +17,7 @@ def load():
 
 
 def build(name="terrain", half_size=None, step=1, site_xy=(0.0, 0.0), site_z=-0.3,
-          flat_r0=0.0, flat_r1=0.0, sea_drop=4.0, vscale=1.0, col=None):
+          flat_r0=0.0, flat_r1=0.0, sea_drop=4.0, vscale=1.0, col=None, turn=0.0):
     meta, h = load()
     H, W = h.shape
     mx = meta["width_m"] / W   # metres per pixel
@@ -37,6 +37,10 @@ def build(name="terrain", half_size=None, step=1, site_xy=(0.0, 0.0), site_z=-0.
     gx, gy = np.meshgrid(xs, ys)
     X = (gx - spx) * mx + site_xy[0]
     Y = -(gy - spy) * my + site_xy[1]
+    if turn:  # rotate the map about the site (degrees, counter-clockwise) to match the site's own axes
+        c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+        dx, dy = X - site_xy[0], Y - site_xy[1]
+        X, Y = site_xy[0] + c * dx - s * dy, site_xy[1] + s * dx + c * dy
     Z = (sub - h_site) * vscale + site_z
     Z[sub <= 0.5] = -sea_drop
     if flat_r1 > 0:
@@ -56,6 +60,13 @@ def build(name="terrain", half_size=None, step=1, site_xy=(0.0, 0.0), site_z=-0.
     loop_v = np.zeros(len(me.loops), dtype=np.int64)
     me.loops.foreach_get("vertex_index", loop_v)
     uv.data.foreach_set("uv", np.stack([U[loop_v], V[loop_v]], -1).reshape(-1))
+    if os.path.exists(os.path.join(DATA, "city_extra.json")):  # second UV: the detailed city map (ground.py)
+        extra = json.load(open(os.path.join(DATA, "city_extra.json")))
+        lon = meta["lon0"] + U * (meta["lon1"] - meta["lon0"])
+        lat = meta["lat0"] + V * (meta["lat1"] - meta["lat0"])
+        for layer, (s0, w0, n0, e0) in (("City", extra["bbox"]), ("Near", extra["near"])):
+            uv2 = me.uv_layers.new(name=layer)
+            uv2.data.foreach_set("uv", np.stack([(lon[loop_v] - w0) / (e0 - w0), (lat[loop_v] - s0) / (n0 - s0)], -1).reshape(-1))
     for p in me.polygons:
         p.use_smooth = True
     ob = bpy.data.objects.new(name, me)
@@ -80,7 +91,34 @@ def material():
     hs.inputs["Saturation"].default_value = 1.15
     hs.inputs["Value"].default_value = 1.35
     nt.links.new(t.outputs["Color"], hs.inputs["Color"])
-    nt.links.new(hs.outputs[0], p.inputs["Base Color"])
+    city = os.path.join(DATA, "city_ground.jpg")
+    if os.path.exists(city):
+        def over(below, layer, path):
+            """Lay a map over `below`: 1 inside it, fading out over its outer 4 %."""
+            uv = nt.nodes.new("ShaderNodeUVMap"); uv.uv_map = layer
+            c = nt.nodes.new("ShaderNodeTexImage")
+            c.image = bpy.data.images.load(path, check_existing=True)
+            c.extension = "EXTEND"
+            ctr = nt.nodes.new("ShaderNodeVectorMath"); ctr.operation = "SUBTRACT"; ctr.inputs[1].default_value = (0.5, 0.5, 0)
+            ab = nt.nodes.new("ShaderNodeVectorMath"); ab.operation = "ABSOLUTE"
+            sp, mx, mr = nt.nodes.new("ShaderNodeSeparateXYZ"), nt.nodes.new("ShaderNodeMath"), nt.nodes.new("ShaderNodeMapRange")
+            mx.operation = "MAXIMUM"
+            for k, v in zip(("From Min", "From Max", "To Min", "To Max"), (0.46, 0.5, 1.0, 0.0)):
+                mr.inputs[k].default_value = v
+            mix = nt.nodes.new("ShaderNodeMix"); mix.data_type = "RGBA"
+            for x, y in ((uv.outputs[0], c.inputs[0]), (uv.outputs[0], ctr.inputs[0]), (ctr.outputs[0], ab.inputs[0]), (ab.outputs[0], sp.inputs[0]),
+                         (sp.outputs["X"], mx.inputs[0]), (sp.outputs["Y"], mx.inputs[1]), (mx.outputs[0], mr.inputs["Value"]),
+                         (mr.outputs["Result"], mix.inputs["Factor"]), (below, mix.inputs[6]), (c.outputs["Color"], mix.inputs[7])):
+                nt.links.new(x, y)
+            return mix.outputs[2]
+
+        ground = over(over(hs.outputs[0], "City", city), "Near", os.path.join(DATA, "city_near.jpg"))
+        tone = nt.nodes.new("ShaderNodeMix"); tone.data_type, tone.blend_type = "RGBA", "MULTIPLY"
+        tone.inputs["Factor"].default_value = 1.0
+        tone.inputs[7].default_value = (1.0, 0.97, 0.78, 1)  # Sentinel-2 vegetation is too blue-green
+        nt.links.new(ground, tone.inputs[6]); nt.links.new(tone.outputs[2], p.inputs["Base Color"])
+    else:
+        nt.links.new(hs.outputs[0], p.inputs["Base Color"])
     p.inputs["Roughness"].default_value = 0.9
     return mat
 

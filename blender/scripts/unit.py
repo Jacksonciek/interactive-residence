@@ -14,6 +14,7 @@ import bpy, math, random
 from mathutils import Vector
 import jlib as J
 from jlib import box, wall_x, wall_y, plane
+import plants
 
 W, D = 8.4, 21.6
 GARDEN = 3.675
@@ -32,7 +33,7 @@ def materials():
     M["wall"] = J.pbr("int_wall", "painted_plaster_wall", size=2.0, tint=(0.93, 0.9, 0.85), sat=0.0, val=1.2, bump=0.08, rough_override=0.75)
     M["ceil"] = J.principled("ceiling", (0.9, 0.89, 0.86), 0.85)
     M["ext_white"] = J.pbr("ext_white", "painted_plaster_wall", size=3.0, tint=(0.92, 0.91, 0.89), sat=0.0, val=1.25, bump=0.15, rough_override=0.8)
-    M["ext_dark"] = J.pbr("ext_dark", "painted_plaster_wall", size=3.0, tint=(0.075, 0.08, 0.085), sat=0.0, val=1.0, bump=0.15, rough_override=0.7)
+    M["ext_dark"] = J.pbr("ext_dark", "painted_plaster_wall", size=3.0, tint=(0.055, 0.075, 0.13), sat=0.0, val=1.0, bump=0.15, rough_override=0.7)  # navy, as building.png
     M["ext_grey"] = J.pbr("ext_grey", "painted_plaster_wall", size=3.0, tint=(0.42, 0.43, 0.44), sat=0.0, val=1.1, bump=0.15, rough_override=0.75)
     M["timber"] = J.pbr("timber", "fine_grained_wood", size=1.2, tint=(0.95, 0.7, 0.48), sat=1.15, coat=0.15, rough_add=0.05, rot=90)
     M["timber_int"] = J.pbr("timber_int", "fine_grained_wood", size=1.0, tint=(1.0, 0.82, 0.62), coat=0.25)
@@ -42,7 +43,7 @@ def materials():
     M["stone"] = J.pbr("stone_grey", "marble_01", size=2.0, tint=(0.62, 0.61, 0.6), sat=0.2, coat=0.2, rough_mul=0.7)
     M["pavers"] = J.pbr("pavers", "rectangular_paving", size=2.5, sat=0.25, val=1.05)
     M["deck"] = J.pbr("deck", "wood_floor_deck", size=2.5, tint=(0.9, 0.7, 0.55), sat=0.9)
-    M["lawn"] = J.pbr("lawn", "leafy_grass", size=2.5, tint=(0.7, 1.0, 0.55), sat=1.3, val=0.95, bump=0.8)
+    M["lawn"] = J.pbr("lawn", "leafy_grass", size=2.5, tint=(0.42, 0.75, 0.3), sat=1.1, val=0.5, bump=0.8)  # soil and thatch under the real blades
     M["alu"] = J.principled("alu_dark", (0.035, 0.035, 0.037), 0.35, 1.0)
     M["gold"] = J.principled("brass", (0.95, 0.72, 0.42), 0.22, 1.0)
     M["chrome"] = J.principled("chrome", (0.9, 0.9, 0.9), 0.08, 1.0)
@@ -218,7 +219,9 @@ def slabs():
         box(f"slab_r_{i}", a, b, C2, c, d, R, w)
     # car porch roof + rear canopy
     box("porch_roof", 0, -PORCH, C1 + 0.05, W, 0, C1 + 0.3, M["ext_white"])
-    box("canopy_rear", 0, D, C1 + 0.05, W, D + 1.6, C1 + 0.3, M["ext_white"])
+    for i in range(13):  # open timber pergola over the patio (building.png), not a solid slab
+        y = D + 0.1 + i * 0.12
+        box(f"pergola_slat_{i}", HW, y, C1 + 0.12, W - HW, y + 0.05, C1 + 0.27, M["timber"])
 
 
 def finishes():
@@ -253,11 +256,20 @@ def party_walls():
     for x0, x1 in ((0, HW), (W - HW, W)):
         box("party", x0, 0, -0.45, x1, D, P, ew)
         # blade fins (taller) at front and rear, as in building.png
-        box("fin_r", x0, D - 0.3, P, x1, D + 0.9, P + 0.9, ew)
+        box("fin_r", x0, D - 1.2, R, x1, D + 0.9, P + 1.3, ew)  # tall blade above the roof line
         box("fin_r_low", x0, D, -0.15, x1, D + 1.6, C1 + 0.3, ew)
         box("porch_wall", x0, -PORCH, GND, x1, 0, C1 + 0.3, ew)
     # parapets
     box("parapet_f", 0, 0, R, W, 0.2, P, ew)
+    # what stands on every real roof here: gravel-grey waterproofing, air-con units and a water tank
+    felt, unit_m, fan = J.principled("roof_felt", (0.20, 0.19, 0.18), 0.95), J.principled("ac_body", (0.62, 0.62, 0.6), 0.5), J.principled("ac_fan", (0.03, 0.03, 0.03), 0.6)
+    for a, b, c, d in ((0.15, 13.7, W - 0.15, D - 0.2), (0.15, 0.2, W - 0.15, 3.9), (0.15, 3.9, 6.35, 13.7)):
+        box("roof_felt", a, b, R, c, d, R + 0.01, felt)
+    for y in (8.2, 9.5, 10.8):
+        box("ac", 4.9, y, R + 0.12, 5.75, y + 0.36, R + 0.78, unit_m, bevel=0.015)
+        fan_ob = J.cylinder("ac_fan", 0, 0, -0.01, 0.01, 0.25, fan)
+        fan_ob.rotation_euler, fan_ob.location = (math.pi / 2, 0, 0), (5.22, y + 0.365, R + 0.45)
+    J.cylinder("water_tank", 1.6, 2.0, R + 0.1, R + 1.15, 0.55, unit_m)
     box("parapet_b", 0, D - 0.2, R, W, D, P, ew)
     box("parapet_c1", 6.41, 4.02, R, 6.61, 13.64, P, ew)
     for i, (a, b, c, d) in enumerate([(HW, 13.64, W - HW, D - 0.2), (HW, 0.2, W - HW, 4.02), (HW, 4.02, 6.41, 13.64)]):
@@ -279,33 +291,36 @@ def rear_facade():
     box("beam_rear", HW, D - 0.25, C1 - 0.45, W - HW, D, C1, ew)
     # --- upper floor
     # big white picture frame around master bedroom (X 0..4.41), projecting 0.7
-    fx0, fx1, fz0, fz1, fy = 0.0, 4.55, C1 + 0.15, R + 0.25, D + 0.7
-    box("frame_L", fx0, D, fz0, fx0 + 0.3, fy, fz1, ew)
-    box("frame_R", fx1 - 0.3, D, fz0, fx1, fy, fz1, ew)
-    box("frame_T", fx0, D, fz1 - 0.35, fx1, fy, fz1, ew)
-    box("frame_B", fx0, D, fz0, fx1, fy, fz0 + 0.3, ew)
+    fx0, fx1, fz0, fz1, fy = 0.0, 6.09, C1 + 0.15, P + 0.2, D + 0.9
+    box("frame_L", fx0, D, fz0, fx0 + 0.4, fy, fz1, ew)
+    box("frame_R", fx1 - 0.4, D, fz0, fx1, fy, fz1, ew)
+    box("frame_T", fx0, D, fz1 - 0.45, fx1, fy, fz1, ew)
+    box("frame_B", fx0, D, fz0, fx1, fy, fz0 + 0.35, ew)
     # glazing + timber louvre sliding screens
     glazing_x("mbr_glass", HW + 0.2, 4.25, D, F2, C2, n=4, transom=5.9)
     box("mbr_wall_top", HW, D - 0.2, C2, 4.41, D, R, ew)
     rail_y = D + 0.45
-    box("screen_rail_t", fx0 + 0.3, rail_y - 0.04, fz1 - 0.42, fx1 - 0.3, rail_y + 0.04, fz1 - 0.35, M["alu"])
-    # three louvre panels: two stacked at left (open), one closed at right
-    for i, (px0, py) in enumerate([(0.32, rail_y - 0.06), (0.95, rail_y + 0.06), (3.05, rail_y - 0.06)]):
-        louvre_panel(f"mbr_louvre_{i}", px0, px0 + 1.1, py, fz0 + 0.3, fz1 - 0.42)
+    # horizontal timber louvre screens either side of the balcony (building.png)
+    for i, px0 in enumerate((0.4, 3.35)):
+        louvre_panel(f"mbr_louvre_{i}", px0, px0 + 1.15, rail_y, fz0 + 0.35, fz1 - 0.45, horizontal=True)
+    # tall vertical timber slat panel filling the right of the frame
+    for i in range(12):
+        x = 4.62 + i * 0.09
+        box(f"frame_slat_{i}", x, D + 0.35, fz0 + 0.35, x + 0.045, D + 0.45, fz1 - 0.45, tb)
     # glass balustrade inside frame
-    box("mbr_bal_glass", fx0 + 0.3, D + 0.62, fz0 + 0.3, fx1 - 0.3, D + 0.64, fz0 + 1.3, M["glass"])
-    box("mbr_ledge", fx0 + 0.3, D, fz0 + 0.25, fx1 - 0.3, D + 0.68, fz0 + 0.3, M["stone"])
+    box("mbr_bal_glass", fx0 + 0.4, D + 0.82, fz0 + 0.35, 4.55, D + 0.84, fz0 + 1.35, M["glass"])
+    box("mbr_ledge", fx0 + 0.4, D, fz0 + 0.3, 4.55, D + 0.88, fz0 + 0.35, M["stone"])
     # dark cladding volume X 4.55..6.09 with slot window
-    wall_x("dark_vol", 4.55, 6.09, D + 0.025, 0.45, C1 + 0.15, R + 0.25, ed, openings=[(5.0, 5.5, F2 + 0.4, C2 - 0.3)])
+    wall_x("dark_vol", 4.55, 6.09, D + 0.025, 0.45, C1 + 0.15, R + 0.25, ew, openings=[(5.0, 5.5, F2 + 0.4, C2 - 0.3)])
     glazing_x("slot_win", 5.0, 5.5, D, F2 + 0.4, C2 - 0.3, n=1)
     box("fill_up_l", HW, D - 0.2, F2, 0.3, D, R, ew)
     box("fill_up_m", 4.25, D - 0.2, F2, 4.55, D, R, ew)
     # balcony X 6.09..8.4 recessed to Y=20.65
     glazing_x("bal_door", 6.09, W - HW, 20.65, F2, C2, n=2, transom=5.9)
     box("bal_wall_top", 6.09, 20.55, C2, W - HW, 20.75, R, ew)
-    box("bal_side", 6.09, 20.65, F2, 6.29, D + 0.25, R + 0.25, ew)
-    box("bal_slab_edge", 6.09, D - 0.05, C1 + 0.15, W, D + 0.25, F2, ew)
-    box("bal_top_frame", 6.09, D - 0.05, R - 0.1, W, D + 0.25, R + 0.25, ew)
+    box("bal_side", 6.09, 20.65, F2, 6.29, D + 0.25, R + 0.25, ed)
+    box("bal_slab_edge", 6.09, D - 0.05, C1 + 0.15, W, D + 0.25, F2, ed)
+    box("bal_top_frame", 6.09, D - 0.05, R - 0.1, W, D + 0.25, P + 0.6, ed)  # navy volume, taller than the roof
     box("bal_glass", 6.29, D + 0.1, F2, W - HW, D + 0.12, F2 + 1.1, M["glass"])
     box("bal_handrail", 6.29, D + 0.08, F2 + 1.1, W - HW, D + 0.14, F2 + 1.13, M["alu"])
     # vertical timber slats on the balcony's right
@@ -319,12 +334,17 @@ def rear_facade():
     box("canopy_fascia", 0, D + 1.5, C1 + 0.05, W, D + 1.62, C1 + 0.32, ew)
 
 
-def louvre_panel(name, x0, x1, y, z0, z1, pitch=0.11, slat=0.05):
+def louvre_panel(name, x0, x1, y, z0, z1, pitch=0.11, slat=0.05, horizontal=False):
     tb = M["timber"]
     box(name + "_fr_l", x0, y - 0.03, z0, x0 + 0.04, y + 0.03, z1, M["alu"])
     box(name + "_fr_r", x1 - 0.04, y - 0.03, z0, x1, y + 0.03, z1, M["alu"])
     box(name + "_fr_t", x0, y - 0.03, z1 - 0.04, x1, y + 0.03, z1, M["alu"])
     box(name + "_fr_b", x0, y - 0.03, z0, x1, y + 0.03, z0 + 0.04, M["alu"])
+    if horizontal:
+        for i in range(int((z1 - z0 - 0.08) / pitch)):
+            z = z0 + 0.06 + i * pitch
+            box(f"{name}_s{i}", x0 + 0.04, y - 0.025, z, x1 - 0.04, y + 0.025, z + slat, tb)
+        return
     n = int((x1 - x0 - 0.08) / pitch)
     for i in range(n):
         x = x0 + 0.06 + i * pitch
@@ -482,29 +502,20 @@ def stairs():
 
 
 def exterior_garden():
-    # lawn + low walls + steps + gate portal toward lagoon walkway
+    # lawn + steps + deck; low wall and hedge toward the lagoon walkway
     box("lawn", HW, D, GND - 0.05, W - HW, D + GARDEN, GND, M["lawn"])
     box("garden_path", 4.9, D, GND - 0.04, 5.9, D + GARDEN, GND + 0.01, M["stone"])
     box("garden_step", 0.3, D, GND, 4.62, D + 0.45, -0.03, M["stone"])
     box("deck_patio", 0.3, D + 0.45, GND, 3.6, D + 2.6, GND + 0.08, M["deck"])
     ew = M["ext_white"]
-    # boundary hedge planter + portal frame (stone) as in view.png
-    box("bound_wall_l", 0, D + GARDEN - 0.3, GND, 4.6, D + GARDEN, 0.55, M["stone"])
-    box("bound_wall_r", 6.2, D + GARDEN - 0.3, GND, W, D + GARDEN, 0.55, M["stone"])
-    box("portal_l", 4.55, D + GARDEN - 0.35, GND, 4.85, D + GARDEN + 0.05, 2.6, M["stone"])
-    box("portal_r", 5.95, D + GARDEN - 0.35, GND, 6.25, D + GARDEN + 0.05, 2.6, M["stone"])
-    box("portal_t", 4.55, D + GARDEN - 0.35, 2.3, 6.25, D + GARDEN + 0.05, 2.6, M["stone"])
-    for i in range(8):
-        x = 4.9 + i * 0.13
-        box(f"gate_bar_{i}", x, D + GARDEN - 0.2, GND + 0.05, x + 0.035, D + GARDEN - 0.17, 1.4, M["alu"])
-    box("gate_top", 4.85, D + GARDEN - 0.21, 1.38, 5.95, D + GARDEN - 0.16, 1.42, M["alu"])
-    # hedge strips
-    for x0, x1 in ((0.3, 4.4), (6.4, 8.1)):
-        n = int((x1 - x0) / 0.7)
-        for i in range(n + 1):
-            J.place("shrub_02", x0 + (x1 - x0) * i / max(n, 1), D + GARDEN - 0.65, GND, rot=random.uniform(0, 360), fit=(2, random.uniform(0.7, 1.0)))
+    # continuous low wall + hedge along the walkway, no gate portal (building.png)
+    box("bound_wall", 0, D + GARDEN - 0.3, GND, W, D + GARDEN, 0.45, M["ext_white"])
+    # real grass on the lawn (hedge outside the wall: site.py)
+    plants.lawn(6.0, D, W - HW, D + GARDEN - 0.35, GND)
+    plants.lawn(3.7, D + 0.5, 4.9, D + GARDEN - 0.35, GND)
+    for x, y, s in ((7.6, D + 2.6, 0.75), (6.7, D + 3.0, 0.5), (0.6, D + 3.0, 0.6)):
+        plants.put(plants.bush(), x, y, GND, rot=x * 50, scale=s)
     J.place("outdoor_table_chair_set_01", 1.9, D + 1.5, GND + 0.08, rot=0, fit=(2, 0.9))
-    J.place("tree_small_02", 7.3, D + 2.2, GND, rot=40, fit=(2, 4.5))
     J.place("potted_plant_01", 3.9, 20.5, G, fit=(2, 1.2))
     J.place("shrub_04", 7.2, 21.1, 0.53, fit=(2, 0.6))
 
@@ -750,7 +761,7 @@ def furnish_upper():
     # ---------------- master bath (X 0.1..3.05, Y 10.92..15.0)
     box("mb_wall_cladding", HW, 10.92, zf, 0.13, 15.0, zc, M["stone"])
     J.poly_prism("mb_tub", J.ellipse_pts(1.05, 11.9, 0.85, 0.42), zf, zf + 0.55, M["ceramic"], bevel=0.04)
-    J.poly_prism("mb_tub_in", J.ellipse_pts(1.05, 11.9, 0.76, 0.33), zf + 0.4, zf + 0.552, J.water("bath_water", (0.75, 0.85, 0.85)))
+    J.poly_prism("mb_tub_in", J.ellipse_pts(1.05, 11.9, 0.76, 0.33), zf + 0.4, zf + 0.552, J.water("bath_water", (0.75, 0.85, 0.85))).visible_shadow = False
     box("mb_vanity", 2.45, 12.6, zf + 0.5, 3.0, 14.8, zf + 0.85, M["timber_int"], bevel=0.004)
     box("mb_vtop", 2.42, 12.58, zf + 0.85, 3.0, 14.82, zf + 0.88, M["marble"])
     box("mb_mirror", 2.97, 12.8, zf + 1.05, 2.99, 14.6, zf + 2.2, M["mirror"])

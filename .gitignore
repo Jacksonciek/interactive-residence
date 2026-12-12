@@ -2,9 +2,12 @@
 /perfect-example/
 
 # website
-node_modules/
+/node_modules/
 dist/
-
+/contoh/
+/komplek/
+/perfect-example/
+/top-view/
 # Blender: big or regenerable, rebuild with blender/scripts
 # Poly Haven textures + models (~1.5 GB): python fetch_polyhaven.py
 /blender/downloads/
@@ -14,6 +17,7 @@ dist/
 /blender/scenes/
 # rendered video frames, already encoded into public/media
 /blender/frames/
+/blender/frames_clouds/
 *.blend1
 __pycache__/
 

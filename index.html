@@ -10,11 +10,11 @@
 <body>
   <div id="stage">
     <!-- full-bleed media layers, cross-faded by JS -->
-    <video id="vidA" class="layer" muted playsinline preload="auto"></video>
-    <video id="vidB" class="layer" muted playsinline preload="auto"></video>
+    <canvas id="seq" class="layer"></canvas>
     <img id="imgA" class="layer" alt="" />
     <img id="imgB" class="layer" alt="" />
     <img id="imgLit" class="layer" alt="" />
+    <canvas id="clouds" class="layer"></canvas>
     <canvas id="pano" class="layer"></canvas>
 
     <!-- floor highlight + markers over the building still -->
@@ -31,7 +31,8 @@
   <section id="intro" class="hidden">
     <p class="eyebrow">Penang, Malaysia</p>
     <h1 id="introTitle">Jesselton Courtyard</h1>
-    <p id="introSub">at Jesselton Selatan</p>
+    <p id="introSub">Jesselton Selatan, George Town</p>
+    <p id="introCta">Click to continue</p>
   </section>
 
   <aside id="chooser" class="panel hidden">
@@ -59,6 +60,7 @@
     <div id="panoRooms"></div>
   </section>
 
+  <p id="credits" class="hidden">Map data © OpenStreetMap contributors · Sentinel-2 cloudless by EOX</p>
   <button id="skip" class="link hidden">Skip intro</button>
   <script type="module" src="/src/main.js"></script>
 </body>

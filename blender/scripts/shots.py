@@ -1,7 +1,7 @@
 """All cameras/renders for the website, run against scenes/site.blend.
 
 blender -b ../scenes/site.blend --python shots.py -- <job> [samples] [resolution %] [frame step]
-jobs: hero | interior | plan | pano:<id> | panos | anim:<descend|enter_f1|enter_f2> | data
+jobs: hero | interior | plan | pano:<id> | panos | anim:<intro|enter_f1|enter_f2> | data
 Outputs go to web/public/media (stills) and blender/frames/<clip> (animation frames).
 """
 import bpy, json, math, os, sys
@@ -10,14 +10,15 @@ from bpy_extras.object_utils import world_to_camera_view
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jlib as J
 
-HX = 4 * 8.4            # hero unit origin x (site.HERO * unit width)
+HX = bpy.context.scene.get("hero_x", 4 * 8.4)  # hero unit origin x, stored by site.py
 D, C1, F2, C2 = 21.6, 3.2, 3.6, 6.6
 HERO_CAM = (HX + 4.2, 51.275 - 1.1, 4.6)
 HERO_TGT = (HX + 4.2, 21.6, 4.2)
+SITE_C = (bpy.context.scene.get("site_cx", 89.8), 38.3)  # middle of the pool spine, stored by site.py
 MEDIA = os.path.normpath(os.path.join(J.ROOT, "..", "public", "media"))
 FRAMES = os.path.join(J.ROOT, "frames")
 W, H = 1920, 1080
-VW, VH = 1280, 720  # video resolution (user choice: Cycles 720p)
+VW, VH = W, H  # camera moves are shown frame by frame next to the stills: same resolution, or the cut shows
 PCT, STEP = 100, 1  # test overrides from the command line
 
 
@@ -35,15 +36,42 @@ ROOMS = {
 }
 FLOOR_OF = {k: (1 if v[2] < 3 else 2) for k, v in ROOMS.items()}
 
+FPS = 30
+# intro: clouds part over Penang -> drop towards the complex -> once around it -> over row B down to the hero still.
+# (frame, bearing of the camera seen from the target, distance on plan, height above the target, target)
+_C = (*SITE_C, 0)
+INTRO = [(1, -170, 60, 3300, _C), (55, -165, 330, 1500, _C), (100, -150, 330, 330, _C), (135, -125, 230, 120, _C),
+         (190, -60, 190, 80, _C), (245, 5, 165, 62, _C), (290, 55, 110, 44, (SITE_C[0], 34, 2)),
+         (325, 84, 58, 17, (HERO_TGT[0], 24, 4)), (345, 90, 38, 10.5, HERO_TGT), (360, 90, HERO_CAM[1] - HERO_TGT[1], HERO_CAM[2] - HERO_TGT[2], HERO_TGT)]
+
+
+def smooth_path(keys):
+    """Monotone cubic (PCHIP) through every column: eased, never overshoots. Distance and height run on a log scale."""
+    import numpy as np
+    k = np.array([[f, b, math.log(d), math.log(h + 5), *t] for f, b, d, h, t in keys], float)
+    x, y = k[:, 0], k[:, 1:]
+    h, s = np.diff(x)[:, None], np.diff(y, axis=0) / np.diff(x)[:, None]
+    m = np.zeros_like(y)                                        # zero speed at both ends: starts and stops on stills
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w1, w2 = 2 * h[1:] + h[:-1], h[1:] + 2 * h[:-1]
+        m[1:-1] = np.where(s[1:] * s[:-1] > 0, (w1 + w2) / (w1 / s[:-1] + w2 / s[1:]), 0)
+    out = []
+    for f in range(int(x[0]), int(x[-1]) + 1):
+        i = min(np.searchsorted(x, f, "right") - 1, len(x) - 2)
+        t, hh = (f - x[i]) / h[i, 0], h[i, 0]
+        v = (y[i] * (1 + 2 * t) * (1 - t) ** 2 + m[i] * hh * t * (1 - t) ** 2 + y[i + 1] * t * t * (3 - 2 * t) + m[i + 1] * hh * t * t * (t - 1))
+        a, d, z = math.radians(v[0]), math.exp(v[1]), math.exp(v[2]) - 5
+        out.append((f, (v[3] + d * math.cos(a), v[4] + d * math.sin(a), v[5] + z), tuple(v[3:6])))
+    return out
+
+
 # animation keys: (frame, camera, look-at)
 ANIMS = {
-    "descend": [(1, (150, -150, 230), (37.8, 40, 0)), (110, (105, 38, 32), (37.8, 25, 3)),
-                (160, (37.8, 53.5, 15), (37.8, 22, 4)),  # drop down the tree-free corridor in front of the hero, not across row B roofs
-                (192, HERO_CAM, HERO_TGT)],
-    "enter_f1": [(1, HERO_CAM, HERO_TGT), (50, L(2.65, 27.0, 1.8), L(2.65, 18.0, 1.4)),
-                 (96, L(2.4, 19.3, 1.5), L(2.8, 12.0, 1.1))],
-    "enter_f2": [(1, HERO_CAM, HERO_TGT), (50, L(2.55, 24.5, 5.0), L(2.55, 18.0, 4.8)),
-                 (96, L(3.8, 20.7, 5.15), L(1.5, 17.6, 4.4))],
+    "intro": smooth_path(INTRO),   # 12 s
+    "enter_f1": [(1, HERO_CAM, HERO_TGT), (55, L(2.65, 27.0, 1.8), L(2.65, 18.0, 1.4)),   # 3.5 s
+                 (105, L(2.4, 19.3, 1.5), L(2.8, 12.0, 1.1))],
+    "enter_f2": [(1, HERO_CAM, HERO_TGT), (55, L(2.55, 24.5, 5.0), L(2.55, 18.0, 4.8)),
+                 (105, L(3.8, 20.7, 5.15), L(1.5, 17.6, 4.4))],
 }
 
 # where each 360 opens: horizontal position (0..1) of the view centre in the equirect image, picked by eye
@@ -101,8 +129,8 @@ def job_hero(q):
 
 def job_interior(q):
     cam = cam_obj()
-    hero_lights(True, True)
     for clip in ("enter_f1", "enter_f2"):
+        hero_lights(clip == "enter_f1", clip == "enter_f2")  # same lights as the end of the enter clip
         _, loc, tgt = ANIMS[clip][-1]
         aim(cam, loc, tgt, 22)  # same lens as the enter clip, so the cut from video to still is seamless
         render_to(os.path.join(MEDIA, f"interior_{clip[-2:]}.jpg"), q)
@@ -152,9 +180,14 @@ def job_pano(rid, q):
 
 def job_anim(clip, q):
     sc = bpy.context.scene
-    hero_lights(clip != "descend", clip != "descend")
+    # lights match the stills the clip starts/ends on: intro -> hero.jpg, enter_fN -> hero_fN.jpg / interior_fN.jpg
+    hero_lights(clip == "enter_f1", clip == "enter_f2")
     cam = cam_obj("anim_cam_" + clip)
-    cam.data.lens = 26 if clip == "descend" else 22
+    cam.data.lens = 26
+    cam.data.keyframe_insert("lens", frame=1)
+    if clip != "intro":  # hero still is 26 mm, the interior still 22 mm: zoom between them during the move
+        cam.data.lens = 22
+        cam.data.keyframe_insert("lens", frame=ANIMS[clip][-1][0])
     tgt = bpy.data.objects.new("anim_tgt_" + clip, None)
     sc.collection.objects.link(tgt)
     cam.constraints.clear()
@@ -166,9 +199,11 @@ def job_anim(clip, q):
         cam.keyframe_insert("location", frame=f)
         tgt.keyframe_insert("location", frame=f)
     sc.frame_start, sc.frame_end = 1, keys[-1][0]
-    sc.render.fps = 24
+    sc.render.fps = FPS
     J.cycles(sc, samples=q, res=(VW, VH), adaptive=0.04, pct=PCT)
     sc.frame_step = STEP
+    sc.render.use_motion_blur = True          # what makes movement read as smooth; none at the ends, where the camera rests
+    sc.render.motion_blur_shutter = 0.4
     sc.view_settings.exposure = -0.4
     out = os.path.join(FRAMES, clip)
     os.makedirs(out, exist_ok=True)
@@ -184,7 +219,7 @@ def job_data():
     sc = bpy.context.scene
     sc.render.resolution_x, sc.render.resolution_y = W, H
     cam = cam_obj()
-    out = {"surroundFocus": {"x": 0.33, "y": 0.72}, "floors": {},
+    out = {"floors": {},
            "panoYaw": {k: round(u * 360, 1) for k, u in PANO_VIEW.items()}}  # pano.js: lon 0 = left edge
     aim(cam, HERO_CAM, HERO_TGT, 26)
     bpy.context.view_layer.update()
